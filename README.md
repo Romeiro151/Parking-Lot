@@ -1,12 +1,20 @@
-# Parking-Lot
-This project consists of an Operating Systems simulation of a parking management system developed in C and Bash. The goal was to model concurrent access to shared resources while applying core OS concepts in a practical environment.
+# Park-IUL: Concurrent Parking Management System
 
-The system uses parent and child processes to represent different parking operations and relies on inter-process communication (IPC) mechanisms for coordination between processes. Semaphores were implemented to ensure proper synchronization and to prevent race conditions when accessing shared resources.
+This project is a multi-process parking management system built for Linux environments. It demonstrates core Operating Systems principles, including process synchronization, memory management, and robust system administration, which are foundational for secure software development.
 
-Additionally, the project includes file handling for persistent data storage and logging, as well as process management and signal handling to ensure controlled execution and termination.
+## System Architecture
 
-This project provided hands-on experience with:
-	Process creation and management (fork, wait)
-	Inter-process communication (shared memory, message queues, signals)
-	Synchronization using semaphores
-	Bash scripting for orchestration and automation
+The project relies on a robust Client-Server architecture utilizing C and IPC mechanisms alongside Bash scripting for system automation:
+
+* **Process Management:** A main server orchestrates the system by forking dedicated child processes (`Servidores Dedicados`) to handle incoming client requests concurrently.
+* **Inter-Process Communication (IPC):** Client and server processes communicate asynchronously via Message Queues, while a Shared Memory segment acts as the central parking database.
+* **Concurrency Control:** Semaphores are implemented as Mutexes to manage critical sections, ensuring thread-safe access to the Shared Memory and log files, effectively preventing race conditions.
+
+## Automation and Data Processing
+
+To complement the core C application, several Bash scripts manage system maintenance and data analytics:
+
+* **Input Validation:** The `regista_passagem.sh` script rigorously validates user inputs—such as license plate formats, country codes, and user identities—before processing entries or exits.
+* **Automated Maintenance:** Scheduled via `cron`, the `manutencao.sh` script runs background jobs to archive completed parking records and calculate duration times.
+* **Data Analytics:** The `stats.sh` script parses system logs using standard Unix tools (`awk`, `sed`, `grep`) to generate formatted HTML statistical reports.
+* **Centralized Interface:** A user-friendly interactive menu (`menu.sh`) centralizes the execution of all subsystem tasks.
