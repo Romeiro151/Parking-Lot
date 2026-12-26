@@ -25,7 +25,9 @@ int dimensaoMaximaParque;               // Dimensão Máxima do parque (BD), rec
 int indexClienteBD;                     // Índice do cliente que fez o pedido ao servidor/servidor dedicado na BD
 long posicaoLogfile;                    // Posição no ficheiro Logfile para escrever o log da entrada corrente
 LogItem logItem;                        // Informação da entrada corrente a escrever no logfile
-char *getDataHoraAtual();             // String com a data e hora atual
+void sd8_ValidaPedidoCliente();         // Funções que não estão declaradas no common.h
+void sd9_EntradaCliente();
+void sd10_AcompanhaCliente();
 /**
  * @brief Processamento do processo Servidor e dos processos Servidor Dedicado
  */
@@ -168,7 +170,7 @@ void s2_MainServidor() {
     while( TRUE ) {
         s2_1_AbreFifoServidor(FILE_REQUESTS, &fFifoServidor);
         s2_2_LePedidosFifoServidor(fFifoServidor);
-        sleep(10);
+        fclose(fFifoServidor);
     }
 
     so_debug(">");
@@ -241,7 +243,7 @@ int s2_2_1_LePedido(FILE *fFifoServidor, Estacionamento *pclientRequest) {
     if (read == 1){
         naoHaMaisPedidos = FALSE;
         so_success("S2.2.1", "Li Pedido do FIFO");
-    }else if (read == 0 && errno == 0) {
+    }else if (feof(fFifoServidor)) {
         fFifoServidor = NULL;
         so_success("S2.2.1", "Não há mais registos no FIFO");
 
@@ -297,6 +299,11 @@ void s2_2_2_ProcuraLugarDisponivelBD(Estacionamento clientRequest, Estacionament
 void s2_2_3_CriaServidorDedicado(Estacionamento *lugaresEstacionamento, int indexClienteBD) {
     so_debug("< [@param lugaresEstacionamento:%p, indexClienteBD:%d]", lugaresEstacionamento, indexClienteBD);
 
+    sigset_t sinais;
+    sigemptyset(&sinais);
+    sigaddset(&sinais, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &sinais, NULL);      // Adia o SIGCHLD até o PID estar guardado na BD
+
     pid_t pidServidorDedicado = fork();
     
     if(pidServidorDedicado == 0){
@@ -306,8 +313,11 @@ void s2_2_3_CriaServidorDedicado(Estacionamento *lugaresEstacionamento, int inde
     }
 
     else if( pidServidorDedicado > 0){
-        lugaresEstacionamento[indexClienteBD].pidServidorDedicado = pidServidorDedicado;
+        if(indexClienteBD >= 0){
+            lugaresEstacionamento[indexClienteBD].pidServidorDedicado = pidServidorDedicado;
+        }
         so_success("S2.2.3" , "Servidor: Iniciei SD %d", pidServidorDedicado);
+        sigprocmask(SIG_UNBLOCK, &sinais, NULL);
     }
 
     else{
@@ -379,10 +389,15 @@ void s4_EncerraServidor(char *filenameFifoServidor) {
 void s5_TrataTerminouServidorDedicado(int sinalRecebido) {
     so_debug("< [@param sinalRecebido:%d]", sinalRecebido);
 
-    int process;
-    pid_t finishedPID = wait(&process);
+    pid_t finishedPID;
 
-    if(finishedPID > 0){
+    while((finishedPID = waitpid(-1, NULL, WNOHANG)) > 0){
+        for(int index = 0; index < dimensaoMaximaParque; index++){
+            if(lugaresEstacionamento[index].pidServidorDedicado == finishedPID){
+                lugaresEstacionamento[index].pidServidorDedicado = DISPONIVEL;
+                lugaresEstacionamento[index].pidCliente = DISPONIVEL;
+            }
+        }
         so_success("S5", "Servidor: Confirmo que terminou o SD %d", finishedPID);
     }
 
@@ -400,6 +415,10 @@ void sd7_MainServidorDedicado() {
     sd7_2_ValidaPidCliente(clientRequest);
     sd7_3_ValidaLugarDisponivelBD(indexClienteBD);
 
+    sd8_ValidaPedidoCliente();
+    sd9_EntradaCliente();
+    sd10_AcompanhaCliente();
+
     so_debug(">");
 }
 
@@ -410,13 +429,10 @@ void sd7_MainServidorDedicado() {
 void sd7_1_ArmaSinaisServidorDedicado() {
     so_debug("<");
 
-    if (signal(SIGUSR2, sd11_EncerraServidorDedicado) == SIG_ERR || signal(SIGUSR1, sd11_EncerraServidorDedicado) == SIG_ERR || signal(SIGINT, sd11_EncerraServidorDedicado) == SIG_ERR) {
-        so_error("SD7.1", "Não foi possível armar o SIGUSR2 no servidor dedicado");
+    if (signal(SIGUSR2, sd12_TrataSigusr2) == SIG_ERR || signal(SIGUSR1, sd13_TrataSigusr1) == SIG_ERR || signal(SIGINT, SIG_IGN) == SIG_ERR) {
+        so_error("SD7.1", "Não foi possível armar os sinais no servidor dedicado");
         exit(1);
     }
-    signal(SIGINT, SIG_IGN);
-    signal(SIGUSR1, sd13_TrataSigusr1);
-    signal(SIGUSR2, sd12_TrataSigusr2);
     so_success("SD7.1", "Sinais armados com sucesso");
 
     so_debug(">");
@@ -452,15 +468,6 @@ void sd7_3_ValidaLugarDisponivelBD(int indexClienteBD) {
 
     if(indexClienteBD < 0){
         so_error("SD7.3", "Não há lugar disponível");
-        exit(1);
-
-        if(lugaresEstacionamento[indexClienteBD].pidCliente > 0){
-            if(kill(lugaresEstacionamento[indexClienteBD].pidCliente, SIGUSR2) == -1){
-                so_error("SD7.3", "Erro ao enviar sinal SIGUSR2 para o servidor dedicado %d", lugaresEstacionamento[indexClienteBD].pidCliente);
-            }else{
-                so_success("SD7.3", "Enviei sinal SIGUSR2 para o servidor dedicado %d", lugaresEstacionamento[indexClienteBD].pidCliente);
-            }
-        }
         sd11_EncerraServidorDedicado();
     }
     
@@ -623,7 +630,7 @@ void sd9_EntradaCliente() {
 void sd9_1_AdormeceTempoRandom() {
     so_debug("<");
 
-    int time = rand() % MAX_ESPERA + 2;
+    int time = rand() % (MAX_ESPERA - 1) + 1;
     sleep(time);
 
     so_success("SD9.1", "%d", time);    
@@ -706,6 +713,8 @@ void sd9_3_EscreveLogEntradaViatura(char *logFilename, Estacionamento clientRequ
         sd11_EncerraServidorDedicado();
     }
 
+    fflush(pointer);
+    *pposicaoLogfile = ftell(pointer) - (long) sizeof(LogItem);
     fclose(pointer);
 
     if (plogItem) {
@@ -771,6 +780,9 @@ void sd10_2_EscreveLogSaidaViatura(char *logFilename, long posicaoLogfile, LogIt
                 logItem.dataEntrada,
                 logItem.dataSaida);
 
+    time_t timer = time(NULL);
+    strftime(logItem.dataSaida, sizeof(logItem.dataSaida), "%Y-%m-%dT%Hh%M", localtime(&timer));
+
     FILE *fLogfile = fopen(logFilename, "r+b");
     if (fLogfile == NULL){
         so_error("SD10.2", "Erro ao abrir logFile");
@@ -807,7 +819,8 @@ void sd10_2_EscreveLogSaidaViatura(char *logFilename, long posicaoLogfile, LogIt
 void sd11_EncerraServidorDedicado() {
     so_debug("<");
 
-    so_error("Servidor", "O servidor nunca deveria ter chegado a este ponto!");
+    sd11_1_LibertaLugarViatura(lugaresEstacionamento, indexClienteBD);
+    sd11_2_EnviaSighupAoClienteETermina(clientRequest);
     so_debug(">");
 }
 
@@ -823,6 +836,7 @@ void sd11_1_LibertaLugarViatura(Estacionamento *lugaresEstacionamento, int index
 
     if(indexClienteBD < 0){
         so_error("SD11.1", "Índice do cliente inválido");
+        return;
     }
         
     lugaresEstacionamento[indexClienteBD].pidServidorDedicado = DISPONIVEL;
