@@ -46,18 +46,9 @@ char input[100];
 int main () {
     c1_IniciaCliente();
     c2_CheckinCliente();
-    c2_1_InputEstacionamento(&clientRequest);
-    FILE *fFifoServidor;
-    c2_2_AbreFifoServidor(FILE_REQUESTS, &fFifoServidor);
-    c2_3_EscrevePedido(fFifoServidor, clientRequest);
     c3_ProgramaAlarme(MAX_ESPERA);
     c4_EsperaRespostaServidor();
-    c4_1_EsperaRespostaServidor();
-    c4_2_DesligaAlarme();
-    c4_3_InputEsperaCheckout();
     c5_EncerraCliente();
-    c5_1_EnviaSigusr1AoServidor(clientRequest);
-    c5_2_EsperaRespostaServidorETermina();
 }
 
 /**
@@ -353,7 +344,6 @@ void c4_3_InputEsperaCheckout(){
 
         if(strcmp(leave, "sair") == 0) {
             so_success("C4.3", "Utilizador pretende terminar estacionamento");
-            c5_EncerraCliente();
             break;
         }
         else {
@@ -371,8 +361,8 @@ void c4_3_InputEsperaCheckout(){
 void c5_EncerraCliente() {
     so_debug("<");
 
-    
-    so_error("c5", "O programa nunca deveria ter chegado a este ponto");
+    c5_1_EnviaSigusr1AoServidor(clientRequest);
+    c5_2_EsperaRespostaServidorETermina();
     so_debug(">");
 }
 
